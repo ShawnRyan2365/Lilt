@@ -104,7 +104,7 @@ struct AddAccountView: View {
                                : "替换这个账号保存的登录；若它正在使用或固定给项目，Lilt 会同步新授权。其他使用同一凭据的副本可能需要重新登录。")
                 }
             }
-            if target == nil { TextField("备注（可选），例如：日常创作", text: $label).textFieldStyle(.roundedBorder).disabled(model.loggingIn || saving) }
+            if target == nil { TextField("备注（可选），比如：工作号", text: $label).textFieldStyle(.roundedBorder).disabled(model.loggingIn || saving) }
             // Swapping a full login for a long-lived token is a downgrade; say what is lost before it happens.
             if let target, target.kind == .oauth, method == .token {
                 InlineNote(text: "“\(target.label)”现在是浏览器登录。换成长效 Token 后，它将看不到额度，也不能参与自动接力。")

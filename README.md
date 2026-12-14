@@ -7,263 +7,244 @@
 
 # Lilt
 
-**一台 Mac 上管理多个 Claude Pro / Max 账号：看额度、一键换号，额度用完自动接力。**
+手里有几个 Claude Pro 或 Max 账号，来回切换登录很烦，额度用完还会把跑了一半的任务卡住。Lilt 就是用来解决这件事的。
 
-macOS 菜单栏小工具。你照常在终端里用官方 `claude`，Lilt 负责告诉你每个账号还剩多少额度，并在需要时把 Claude Code 的登录换成下一个账号。
+它在 macOS 上是个常驻菜单栏的小工具，Linux 和 WSL 上有独立的后台守护进程，现在还多了一套跨平台的 Rust `lilt` 命令行，连 Claude 之外的 Agent 也能串起来一起接力。你平时照常在终端跑官方 `claude`，Lilt 只管看额度、换登录和交接，不插手任何对话请求。
 
 <p align="center">
-  <img src="assets/relay.gif" alt="当前账号额度到阈值后，Lilt 自动接力到下一个账号" width="860">
+  <img src="assets/relay.gif" alt="当前账号额度快见底时，Lilt 自动切到下一个账号" width="860">
 </p>
 
-<p align="center"><sub>演示模式：账号和额度都是虚构的。“日常创作”的额度到了阈值，Lilt 自动换到“深度工作”。</sub></p>
+<p align="center"><sub>演示模式，里面的账号和额度都是假的。个人号额度降到阈值后，Lilt 自动切到了工作号。</sub></p>
 
-## 它能做什么
+## 平时能用它干嘛
 
-- **一眼看额度**：每个账号的 5 小时和 7 天额度各剩多少、什么时候重置，蓝色是 5 小时，绿色是 7 天。额度里有 Fable 专用周额度的账号再多一条品红色的 Fable（哪些套餐有、什么时候有由 Claude 决定，以它的用量页为准，Lilt 只照接口显示）：每周最多能把一半的周额度用在 Fable 上，这条是这一半还剩多少；Fable 同时也算进 7 天额度，两边任一用完都不能再用 Fable。Fable 只用来看，不参与自动接力。它只有额度接口报，状态栏不报，所以正在用的账号每 15 分钟单独查一次，读数超过 1 小时会标出是多久前的。
-- **一键换号**：点一下账号，终端里的 `claude` 就用上它，不需要重新登录，也不需要特别的启动命令。
-- **自动接力**：打开后，当前账号的 5 小时或 7 天额度剩余到了各自的阈值（默认都是 1%，在设置里分别调）时，Lilt 换到 5 小时额度剩得最多的账号（相差 10 个百分点以内的按接力顺序），换之前先实时查一遍它的额度，不会换到比当前账号剩得还少的账号。消耗很快时按设置里的「提前接力」分档提前换：默认每分钟用掉 ≥5% 提前 2 个百分点，≥10% 提前 5 个，≥20% 提前 10 个，低于 5% 不提前，最多提前 10 个；档位可以改，也可以关掉。几个会话同时上报的额度一条都不丢，取用得最多的那个数。要换上的账号除了高于阈值，还要留够提前的点数和上次换号实际多耗的部分（至少 2 个百分点），不会换到刚好高于 1% 的账号。快到阈值时按预计到达的时间提前查好首选和一个备选账号。都不够时停下来说明原因，在最早可能有账号可用的时刻（额度重置、退避结束或冷却结束）重新确认。
-- **项目固定账号**：给一个项目目录固定一个账号。项目有自己独立的 Claude 配置，只有从 Lilt 项目入口启动的 `claude` 用它；项目账号不参与默认登录的自动接力，到阈值只提示，不自动换号。不同项目互不影响，同一项目里的多个 `claude` 一起换绑。
-- **账号迁移**：用口令把账号库加密导出成一个文件，在另一台 Mac 或 Linux 服务器上导入。一次性迁移，不是云同步；导入只新增账号，默认停用，不动那台机器正在用的登录。
-- **自动排序**（默认关）：不限 7 天额度的账号（企业版的额度接口不报 7 天窗口，界面显示「未知」）排最前，换号时最先用，因为用它们不消耗任何周额度。其余按 7 天额度排，先重置的在前，同一天重置的剩余多的在前，快过期的周额度先用掉，晚重置的账号留作后备。同一组里先挑 5 小时额度最空的，一样空的再按这个顺序，换上后一直用到阈值再换。
-- **常驻菜单栏**：按 ⌘⌥L 随时打开面板（设置里可改为 ⌘⌥J / ⌘⌥K）。
-- **终端里的独立会话**：在设置的「命令行」里安装 `lilt` 命令后，`lilt 001` 在当前终端用 001 打开独立的 Claude Code 会话，不动本机默认登录；`lilt 001 002 003` 让这个会话在几个账号之间接力，见[终端里用 lilt](#终端里用-lilt)。
+**看清每个号还剩多少额度。** 菜单栏点开就能看到 5 小时和 7 天两条进度，蓝色是 5 小时，绿色是 7 天，下面写着大概什么时候重置。套餐如果带 Fable 专用周额度，会多出一条品红色的进度条。Fable 本身同时计入 7 天总盘子，两边哪个先见底都不能再跑 Fable，这条进度只做展示，不参与自动换号。因为 Claude Code 的状态栏不上报 Fable，正在用的账号会每隔一刻钟单独补查一次。
+
+**点一下换号，或者额度见底自动接力。** 在面板里点一下别的号，终端里的 `claude` 就会用上新登录，不用退出重登，也不用改启动方式。打开自动接力之后，当前号的 5 小时或 7 天额度掉到阈值，默认都是剩最后 1%，Lilt 会先实时核对一遍候选号的余量，挑最空的一个换上去。要是任务跑得特别凶，还可以在设置里开“提前接力”，按每分钟消耗速度分档提前几格换走，免得答到一半撞上限。想要优先消耗快重置的周额度，或者优先用不限周额度的企业号，账号页右下角把“自动排序”打开就行。
+
+**终端里开独立会话。** 装好 `lilt` 命令后，敲 `lilt 001` 就能在当前终端单独用 001 启动一个 `claude` 会话，完全不影响本机默认登录和其他窗口。敲 `lilt 001 002 003` 可以让这个会话自己在这几个号之间接力，退出终端或者跑 `lilt end` 后自动把号还回来。
+
+**给项目固定专属账号。** 有些仓库想一直用公司号，不想和个人号混着接力，可以在“项目”页把目录和账号绑在一起。每个项目有单独的 Claude 配置目录，彼此不串号，到阈值只提醒不乱切。
+
+**换电脑时一口气带走账号。** 设置里可以把整套账号库用口令加密导出成一个 `.lilt-credential-export` 文件，到另一台 Mac 或 Linux 机器上再导入。这是一次性搬家，不是云同步，导进去的号默认先停用，不动新机器原来的登录。
+
+**跨 Agent 接力与协作。** 这版新增的 Rust `lilt` CLI 在 `rust-cli/` 里，macOS、Linux、Windows 都能编译运行。除了兼容本机 `Lilt.app`，还能把 Claude、omy、Codex、Grok、Kimi 和自定义直连 API 编进同一条路由链。Claude 同池还有备用号时照样先由 Lilt 内部换号，整个池子都用干了再自动生成交接单，带着当前目录和 Git 现场转给下一个 Agent 接着干，详见下面的[跨平台跨 Agent CLI](#跨平台跨-agent-cli)。
 
 <p align="center">
   <img src="assets/panel.png" alt="菜单栏面板" width="300">
-  <img src="assets/accounts.png" alt="账号列表：额度、接力顺序和切换" width="540">
+  <img src="assets/accounts.png" alt="账号列表：额度、Fable 周额度与接力顺序" width="540">
 </p>
 
 <p align="center">
   <img src="assets/dark.png" alt="深色模式下的概览页" width="760">
 </p>
 
-<p align="center"><sub>菜单栏面板、账号列表和深色模式。</sub></p>
+<p align="center"><sub>菜单栏面板、账号列表和深色模式。按 ⌘⌥L 可以随时呼出面板，设置里也能换成 ⌘⌥J 或 ⌘⌥K。</sub></p>
 
-## Lilt 不是反代
+## 先把话说在前面：不是反代，也别乱用
 
-**Lilt 和反代、网关、模型中转没有任何关系。**
+Lilt 和反代、中转站、共享账号池没有任何关系。
 
-- **不经手模型请求。** 你在终端里用的仍是官方 `claude`，对话由它直接发给 Anthropic。Lilt 不在中间，不转发、不改写，也不记录任何对话内容。
-- **和账号有关的请求只有三种，全部发往官方域名，并拒绝重定向：** 读额度（`api.anthropic.com/api/oauth/usage`）、核对账号身份（`api.anthropic.com/api/oauth/profile`）、给不在用的登录续期（`platform.claude.com/v1/oauth/token`）。
-- **另外只有检查更新会联网：** 每 6 小时向 GitHub 查一次有没有新版本（`api.github.com`，可在设置里关闭），更新时从 GitHub Releases 下载安装包。这两个请求只带 Lilt 的版本号，不含任何账号信息。没有其他第三方服务器，也没有统计上报。
-- **登录走官方流程。** 添加账号时运行官方的 `claude auth login --claudeai`，在浏览器里登录 Claude 官网，Lilt 碰不到你的密码。
-- **凭据只留在本机。** 存在只有当前用户能读的文件里，不上传到任何地方。
-- **切换账号相当于替你在 Claude Code 里重新登录一次：** 把选中账号的登录写到 Claude Code 读取登录的位置。
-- **代码全部公开**，可以自己核对、自己构建。
+终端里跑的始终是官方 `claude`，所有对话直连 Anthropic，Lilt 不在中间转发、改写，也不会记录聊天内容。和账号有关的联网动作只有三个，全走官方域名且拒绝重定向：查额度走 `api.anthropic.com/api/oauth/usage`，核对账号资料走 `api.anthropic.com/api/oauth/profile`，给闲置登录续期走 `platform.claude.com/v1/oauth/token`。除此之外只有检查更新会每 6 小时问一次 GitHub Releases，请求里只带当前版本号，不含任何账号数据，设置里随时可以关掉。
 
-### 封号风险
+添加账号调用的是官方 `claude auth login --claudeai`，整个登录过程都在浏览器和官网完成，Lilt 碰不到你的密码，拿到的凭据也只存在你这台机器上。所谓切换账号，本质上就是把选中那份登录写到 Claude Code 读取登录的位置，相当于替你重登了一遍。所有代码都在这个仓库里，不放心可以自己翻一遍再从源码编译。
 
-Lilt 没有得到 Anthropic 的认可，作者也无法保证不会封号：账号会不会被处理，只有 Anthropic 能决定。使用前请自己读一下相关条款：
+关于封号风险也得说实话。Lilt 不是 Anthropic 官方工具，作者没法保证绝对安全，账号怎么判最终只有 Anthropic 说了算。动手之前建议自己看一眼 [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) 和 [Claude Code 法律与合规说明](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)。条款明确禁止把账号借给别人，至于个人多号自动接力算不算正常个人使用，官方并没有写死。总之只拿它管你自己的账号，千万别拿来做共享或多人拼车。
 
-- [Consumer Terms](https://www.anthropic.com/legal/consumer-terms)：账号不能分享给别人，违反条款的账号可能被停用。
-- [Claude Code 法律与合规](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use)：Pro / Max 的额度按“普通的个人使用”来定。自动接力（一个账号额度用完就换下一个）算不算普通的个人使用，条款没有明说。
+## 下载安装与更新
 
-只用 Lilt 管理你自己的账号，不要把账号或登录交给别人用。
+去 [Releases](https://github.com/ShawnRyan2365/Lilt/releases) 下载对应版本的 `Lilt-<版本>.dmg`，拖进“应用程序”就行。macOS 应用要求 macOS 26 及以上，Apple 芯片和 Intel 通用。
 
-## 下载安装
-
-在 [Releases](https://github.com/ShawnRyan2365/Lilt/releases) 下载 `Lilt-<版本>.dmg`，打开后把 Lilt 拖进“应用程序”。需要 macOS 26+，Apple 芯片和 Intel 都能用。
-
-安装包没有 Apple 开发者签名，也没有经过公证，所以第一次打开会被系统拦下：
-
-1. 双击 Lilt，系统提示“无法验证”，点“完成”。
-2. 打开“系统设置 → 隐私与安全性”，在“安全性”一栏找到 Lilt，点“仍要打开”，输入开机密码确认。之后正常打开，不会再问。
-
-如果提示“已损坏，无法打开”，在终端运行下面这行，再打开一次：
+因为没有买 Apple 开发者签名和公证，第一次双击打开会被系统拦住：点“完成”关掉弹窗，再去“系统设置 → 隐私与安全性”的安全性一栏找到 Lilt，点“仍要打开”并输开机密码，以后就不会再问。要是系统直接报“已损坏，无法打开”，在终端敲一行去隔离属性再开：
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Lilt.app
 ```
 
-不想信任别人编好的程序，可以[自己从源码构建](#从源码构建)；自己构建的应用不会被拦。
+不想跑别人打好的包，直接往下拉看[从源码构建](#从源码构建)，自己编出来的程序系统不会拦。
 
-### 更新
-
-Lilt 会自己检查新版本。有新版本时，菜单栏面板和管理窗口的工具栏会出现“更新”按钮，点一下就在 App 里下载、校验并替换现在的 Lilt，然后自动重新打开，账号和设置都保留。设置里可以关掉自动检查，也可以从菜单“检查更新…”手动查。0.1.2 及更早的版本还没有这个功能，需要按上面的方法手动装一次新版本。
-
-- 安装包就是 Releases 页面上那个 `Lilt-<版本>.dmg`，同样没有 Apple 开发者签名。Lilt 会核对 GitHub 记录的 SHA-256 和文件大小，确认包里的应用是 Lilt 本身、版本号对得上、签名完整，任何一项不符就放弃，原来的版本不动。
-- 正在切换账号、续期或读取额度时，会等它做完再替换，最多等半分钟。
-- Lilt 放在没有写权限的位置（比如别的用户装的）时无法自动替换，请到发布页手动下载。
+装好之后不用每次手动去下新版。Lilt 查到新发布时，菜单栏面板和主窗口右上角会出现“更新”按钮，点一下就会在应用内下载对应的 DMG，逐项核对 GitHub 的 SHA-256、文件大小、Bundle ID、版本号和签名完整性，全都对得上再自动替换并重启，原来的账号和设置原封不动。如果正好在切号或续期，更新器会最多等半分钟，等手头的事落停再换包。
 
 ## 上手
 
-第一次打开时，概览页一次只给你一步：
+第一次打开主窗口，概览页会一步步带你走完，不用自己到处找开关。
 
-1. **接管 Claude Code 默认登录。** 之后在任何终端直接运行 `claude`，用的都是 Lilt 里选中的账号。你现在登录着的账号会加入 Lilt，不会被退出。
-2. **添加账号。** 推荐用浏览器登录（完整登录，能看额度、能参与自动接力）。Lilt 先把官方 CLI 给的授权链接显示出来，你可以在默认浏览器打开，也可以拷贝到已登录目标账号的其他浏览器；授权后把网页给的授权码粘回 Lilt。也可以粘贴 `claude setup-token` 生成的长效 Token，但官方额度接口不接受它，这类账号看不到额度、不参与自动接力，只能手动切换。在终端用 `/login` 登过的账号，选「当前登录」直接存进 Lilt：Lilt 先向官方资料接口确认是哪个账号，已有的同一账号只更新授权。已有官方 `.credentials.json` 或含 `credentials` 的账号 JSON 文件时，选「导入凭证」即可添加其中的完整 OAuth 登录；文件须同时含访问令牌和刷新令牌，包装格式会转换为官方登录文档。权限范围里没有 `user:profile` 的登录（常见于只给模型请求用、有效期一年的令牌）读不到额度，导入时直接标为「额度权限不足」，不再去查，「刷新全部额度」也跳过它，也不显示重试时间；之后手动刷新撞上限流，行内仍写明它读不到额度的原因。备注留空时使用文件内的名称或文件名。导入不会切换当前账号，能确认的重复账号不会重复添加。Lilt 接管默认登录时，「当前登录」存进来的账号会成为正在使用的账号。
-3. **选一个账号用。** 想让它自动换号，就在概览页打开“自动接力”。
+第一步是接管 Claude Code 默认登录。接管完以后，在任意终端直接跑 `claude` 用的都是 Lilt 当前选中的号，你原来正登着的那个账号会自动收进列表，不会把你踢下线。如果不想动默认登录，也可以直接跳过这步，只用“按项目隔离”或者终端独立会话。
 
-只想先看看效果，点“先看看演示”：三个虚构账号，不碰任何真实凭据。打开演示里的自动接力，再点“模拟到阈值”，就能看到上面动图里的接力。
+第二步是往里加号，有四种入口，按顺手程度选就行：
 
-## 终端里用 lilt
+- **浏览器授权**，最推荐。Lilt 先把官方 CLI 生成的授权链接贴出来，你可以直接用默认浏览器打开，也能复制进已经登着目标账号的另一个浏览器，授权完把网页给的授权码粘回来即可。这种完整登录能读额度，也能参与自动接力。
+- **当前登录**。如果你刚在终端里跑过 `/login`，直接点这个就能把当下正用的号收进 Lilt，已经收录过的同一个号只会刷新授权，不会重复建一条。
+- **导入凭证 JSON**。手里已经有官方 `.credentials.json` 或带 `credentials` 字段的导出文件时，选文件直接导入。备注留空会自动用文件里的名字或文件名。如果这份令牌本身缺 `user:profile` 权限，比如某些一年有效期的纯模型令牌，导入后会直接标成额度权限不足，后面不再白白去查它。
+- **粘贴 setup-token**。用 `claude setup-token` 拿到的长效 Token 也能存进来手动切，但官方额度接口不认这种 Token，所以看不到余量，也不能进自动接力池。
 
-在设置的「命令行」里点“安装”，Lilt 写入 `~/.local/bin/lilt`（这个目录需要在 `PATH` 里）。`lilt 001` 在当前终端用 001 打开一个独立的 Claude Code 会话，用法和 `ccl` 一样：这个会话只用 001 的登录，本机默认登录、其他终端和项目都不受影响。
+想先摸摸界面又不碰真实登录，直接点“先看看演示”。里面准备了三个虚构账号，打开自动接力再点一下“模拟到阈值”，就能看到顶上动图里的换号过程。
+
+## 终端里用 `lilt` 独立会话
+
+在设置的“命令行”一栏点安装，Lilt 会把启动入口写到 `~/.local/bin/lilt`，记得确保这个目录在你的 `PATH` 里。这套用法跟 `ccl` 很像，用来在当前终端单独拉起一个带指定账号的 `claude`：
 
 ```sh
-lilt                 # 列出账号，输入编号或名字，在这个终端打开独立会话
-lilt 001             # 用 001 打开独立会话
-lilt 3 -c            # 按编号选（lilt ls 里的顺序）；从第一个 - 开头的参数起原样交给 claude
-lilt ent             # 按名字选：不分大小写，完全相同 > 编号 > 开头 > 包含 > 缩写
-lilt 001 002 003     # 独立会话在这几个账号之间自动接力，先用写在前面的
-lilt 001 -- 提示词    # -- 后面的全部交给 claude
-lilt ls              # 列出账号、额度和正在运行的独立会话
-lilt end [账号]      # 立即结束独立会话；还有终端在用时先问，-f 不问、直接关掉那里的 claude
-lilt bypass on|off   # 开/关自动跳过权限确认，默认开
-lilt -n 001          # 只打印将要执行的命令，不启动
+lilt                 # 列出账号，挑一个在当前终端开独立会话
+lilt 001             # 直接用 001 开独立会话
+lilt 3 -c            # 按 lilt ls 里的序号选，- 开头的参数原样传给 claude
+lilt work            # 按名字模糊匹配，完全一致 > 编号 > 开头 > 包含 > 缩写
+lilt 001 002 003     # 会话自己在这几个号之间按顺序接力
+lilt 001 -- 你的提示词  # -- 后面的内容全部交给 claude
+lilt ls              # 看账号额度以及正在跑的独立会话
+lilt end [账号]      # 立刻结束会话并还号，还有终端在跑时会先确认，加 -f 强制结束
+lilt bypass on|off   # 开关自动跳过权限确认，默认开启
+lilt -n 001          # 只打印要跑的命令，不真的启动
 ```
 
-- 独立会话共用 `~/.claude` 的设置、MCP、插件和历史，只有登录是它自己的：Lilt 把账号写进 `~/Library/Application Support/Lilt/sessions/<id>/secure` 对应的钥匙串项，用 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 指给这个会话的 `claude`，并清掉 shell 里会覆盖登录的变量（`ANTHROPIC_*`、`CLAUDE_CODE_OAUTH_TOKEN`、`CLAUDE_CONFIG_DIR` 等）。`lilt` 随后直接变成 `claude`，终端、信号和退出码都是 `claude` 的。
-- 跟 `ccl` 一样默认带 `--dangerously-skip-permissions`。`lilt bypass off` 或设置里关掉后不再加；命令行里自己写了 `--permission-mode`，或者运行的是 `auth`、`mcp` 这类子命令时也不加。
-- 同一个账号同时只给一个会话用：默认登录正在用的账号、固定给项目的账号、已在另一个独立会话里的账号都会被拒绝，因为同一个登录在两处各自续期会让其中一处掉登录。会话开着时，它的账号不参与默认登录的自动接力，也不能在 Lilt 里手动换上、删除或绑定项目；账号页标“独立会话”或“会话备用”。
-- 在另一个终端输入同一组账号（顺序不限），会加入已经开着的会话，两边用同一个登录。
-- 给几个账号时，会话按设置里的阈值和提前接力分档自动换号，不受默认登录的“自动接力”开关影响；换号前先收下 `claude` 自己续期的登录。没有可换的账号时，原因显示在 `lilt ls` 里。
-- 所有终端都退出后，Lilt 收回会话里续期过的登录，删掉这个会话的钥匙串项，账号回到默认登录可用的状态。Lilt 当时没开的话，下次打开时再收尾。会话里的登录没法确认是同一个时（比如 `claude` 续期后很久没再用），最多等 30 分钟再清掉；`lilt ls` 这时显示“已结束，正在收尾”，`lilt end` 可以立即结束。
-- 会话开着时在 Lilt 里重新授权它正在用的账号，新登录会写进会话，运行中的 `claude` 跟着换；终端已经退出的会话直接结束，不再等。
-- `lilt end` 不带账号时结束唯一的会话（有几个时让你选），带账号时结束含这个账号的会话。还有终端在用时会列出它们的 `claude` pid 并问一次，确认后先让它们退出、收回登录，再清掉会话。
-- 名字和编号冲突时名字优先：备注叫 `003` 的账号用 `lilt 003` 找到，不会被当成第 3 个账号。匹配到多个时，在终端里让你再选一次。
-- zsh 补全：在 `~/.zshrc` 里加 `_lilt() { if (( CURRENT == 3 )) && [[ $words[2] == bypass ]]; then compadd on off; return; fi; local -a p; p=("${(@f)$(lilt _names 2>/dev/null)}"); compadd -a p; (( CURRENT == 2 )) && compadd ls end bypass help }` 和 `compdef _lilt lilt`。
-- 已知限制：会话里 `/status` 显示的账号名来自共用的 `~/.claude.json`，仍是默认登录的；实际用的是会话自己的登录。模型权限缓存也和默认登录共用，和 `ccl` 一样。
-- 命令只通过 Lilt 目录里仅当前用户可访问的 Unix socket 与 Lilt 通信，不经过网络，也不传凭据。Lilt 没开时会先在后台打开它。
+独立会话跟平时一样共用 `~/.claude` 里的设置、MCP、插件和对话历史，唯独登录是隔开的。Lilt 会为每个会话建一份独立的钥匙串条目，通过 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 塞给这个 `claude` 进程，同时清掉 shell 里残留的 `ANTHROPIC_*`、`CLAUDE_CODE_OAUTH_TOKEN` 等变量，最后直接 `exec` 变成 `claude`，信号和退出码完全归它管。
+
+有几个小细节顺手提一句。同一个号同一时间只能归一个地方管，默认登录正在用的、已经绑给项目的、或者正在另一个独立会话里跑着的号都会被拦下来，避免两处各自续期把另一头顶掉线。如果在两个终端里敲同一组账号，顺序无所谓，它们会合并进同一个会话共用那份登录。默认启动会带 `--dangerously-skip-permissions`，不需要的话敲 `lilt bypass off` 就能关，自己传了 `--permission-mode` 或者跑 `auth`、`mcp` 子命令时也不会乱加。所有终端关掉之后，Lilt 会收回 `claude` 期间自动续期过的新登录并删掉临时钥匙串，把号放回池子。要是会话还开着、你在界面里重登了那个号，新授权也会实时同步进去。另外，会话里敲 `/status` 看到的账号名读的是共用的 `~/.claude.json`，可能会显示默认登录的名字，实际发请求走的是会话自己的登录，这点跟 `ccl` 一样。
+
+用 zsh 的话，可以在 `~/.zshrc` 里补两行拿到账号名补全：
+
+```zsh
+_lilt() { if (( CURRENT == 3 )) && [[ $words[2] == bypass ]]; then compadd on off; return; fi; local -a p; p=("${(@f)$(lilt _names 2>/dev/null)}"); compadd -a p; (( CURRENT == 2 )) && compadd ls end bypass help }
+compdef _lilt lilt
+```
 
 ## 项目固定账号
 
-在管理窗口的“项目”页点“绑定项目”，选一个项目目录和一个账号。之后点“启动项目”（在“终端”里打开），或者“复制启动命令”贴到自己的终端或编辑器里，启动的就是官方 `claude`：工作目录是项目目录，登录是这个项目的账号。命令只做三件事：进入项目目录，清掉会覆盖登录的环境变量（如 `ANTHROPIC_API_KEY`、`CLAUDE_CODE_OAUTH_TOKEN`），设置项目的 `CLAUDE_CONFIG_DIR`。然后直接运行官方 `claude`，不经过 Lilt。
+在“项目”页点“绑定项目”，挑好目录和账号就行。之后点“启动项目”会在系统终端里打开，或者点“复制启动命令”粘进你顺手的终端和编辑器里。那条命令干的事很透明：切到项目目录、清掉可能覆盖登录的环境变量、指定这个项目专属的 `CLAUDE_CONFIG_DIR`，然后直接启动官方 `claude`。
 
-- **为什么能隔离**：每个项目一个独立的 Claude 配置目录（`~/Library/Application Support/Lilt/projects/<项目 ID>/claude`）和对应的官方钥匙串条目，默认登录和别的项目都不受影响。同一个项目里开几个 `claude`，它们共用这个项目的配置，换绑时一起换。
-- **项目账号不会被别处用掉**：绑定后，这个账号不再参与默认登录的自动接力，也不能被手动切进默认登录；删除前要先解绑。同一个账号要给多个项目（或同时给默认登录）用，必须明确确认：额度仍是同一份，而且几处会各自续期同一个登录，服务端若轮换刷新令牌，其中一处可能需要重新登录。
-- **固定，不轮换**：项目账号到阈值只提示，不会自动换成别的账号，需要时自己“更换绑定”。换绑写入项目配置后，这个项目里正在运行的 `claude` 会像默认登录一样尝试热切换，不需要重启（真实热切换尚未实测，见下）。
-- **已经在运行的终端或 Orca 不会被接管**：它们启动时已经带着自己的环境，Lilt 改不了，也不会强行退出或假装已经迁移。需要的话，安全退出一次，再从项目入口启动；之后同一项目内换绑仍优先热切换。
-- **项目用的是全新的 Claude 配置**：用户级 `~/.claude` 里的设置、MCP、记忆和插件不会自动带进项目；项目仓库里的 `.claude/` 配置照常生效。仓库配置里如果写了 API Key、其他服务地址或强制登录方式，Lilt 拒绝接入，不会去改你的仓库文件。
-- **会被拒绝的情况**：项目配置里出现 Lilt 认不出的登录（别的工具或别的账号）、上次写入没有完成、钥匙串和文件里各有一份不同的登录、API 覆盖。这些情况下 Lilt 什么都不写，在项目上标出原因，也绝不改用默认登录启动。
-- 解绑只停止管理：项目配置、登录和会话历史留着，再绑定同一个目录会找回它们。目录移动后算新项目，需要在新位置重新绑定。
+每个项目都有自己的配置目录和独立钥匙串条目，放在 `~/Library/Application Support/Lilt/projects/<项目 ID>/claude`，所以多个项目之间完全隔离，绑进去的号也不会被默认自动接力借走。项目账号讲究“固定不乱换”，额度到了阈值只提醒你，真要换号自己点“更换绑定”就行。已经打开的旧终端或 Orca 窗口 Lilt 没法隔空改它们的环境变量，也不会强行关掉它们，需要的话自己安全退出来，重新从项目入口进一次。
 
-## 账号迁移
+另外项目用的是干净的独立配置目录，用户级 `~/.claude` 里的全局插件和 MCP 不会自动带过来，但项目仓库自带的 `.claude/` 照常生效。如果仓库配置里写死了 API Key 或自定义代理地址，Lilt 会直接拒绝接管，不会去动你的仓库文件。解绑项目只是停止管理，里面的会话历史和登录都留着，下次再绑同一个目录还能找回来。
 
-设置里的“加密导出账号库…”把全部账号的登录和身份记录用口令加密成一个 `.lilt-credential-export` 文件（scrypt + AES-256-GCM，权限 0600，不会覆盖已有文件）。在另一台机器上用“导入账号库…”或 Linux 的 `lilt import` 导入。
+## 换机加密迁移
 
-- **文件和口令合在一起就能登录这些账号**，请像对待密码一样保管，用完删除。它和“导出诊断”完全不同。
-- **一次性迁移，不是同步**：之后两边各自变化，不会互相更新。两台机器同时用同一个账号时会各自续期同一个登录，先续期的一方可能让另一方的副本失效；迁移后建议在原机器删除或重新授权该账号。
-- **导入只新增**：本地已有的账号（同一个 Lilt 账号 ID，或同一个 Claude 账号）跳过；ID 相同但登录不同的算冲突，原来的不动，不会用旧文件覆盖新的登录。新账号默认停用、额度和能力重新验证，并关闭自动接力，确认后再自己打开。导入不碰那台机器正在用的 Claude 登录和正在运行的会话，结果只显示新增、跳过、冲突的数量。
+点设置里的“加密导出账号库…”，输入口令后 Lilt 会用 scrypt 加 AES-256-GCM 打出一个权限 `0600` 的 `.lilt-credential-export` 文件。到新 Mac 上点“导入账号库…”，或者到 Linux 上跑 `lilt import`，输同一套口令就能把号全迁过去。
 
-## 现在的状态
+导出的文件和口令合在一起就能直接登录你的全部账号，千万别传到网盘或提交进 Git，用完赶紧删掉。因为这不是云同步，迁移完如果两台机器继续同时用同一个号，两边各自刷新令牌很容易把另一边顶失效，建议迁完以后在老机器上删掉或者重新授权。导入时只会新增本地没有的号，冲突的不覆盖，新进来的号默认停用并且关闭自动接力，让你确认没问题再自己开。
 
-0.3 研究预览版，能用，但还有没在真实账号上验证过的部分：
+## Linux 服务器与 WSL
 
-- **切换后，已经在运行的 `claude` 会不会立刻用上新账号，还没有实测。** 按 Claude Code 2.1.308 的代码，正在运行的会话看到 `~/.claude/.credentials.json` 的修改时间变了，会在下一次请求前重新读登录；没有这个文件时，它会把钥匙串里读到的登录最多沿用 30 秒。所以 Lilt 每次切换都会更新这个文件（见下面“数据放在哪里”）。这是读代码得出的，还没有在真实会话里量过。切换后请在 CLI 里用 `/status` 核对；不放心就重开一次会话。
-- 真实账号下的自动接力还没有完整跑过。
-- 如果 ORCA 等工具也在切换 Claude 账号，两边会互相覆盖。Lilt 发现登录被别人改过会停下来，让你选择采纳还是改回，不会硬覆盖。请只保留一个管理方。
-- 切换途中钥匙串一时没有响应（会话很多时偶尔出现），自动接力不会关掉：Lilt 等十几秒再换，切到一半的那次会在钥匙串恢复后自动补完或撤回。只有登录确实被别人换掉、Lilt 认不出来时，才会停下来问你。
-- 项目固定账号和账号迁移只用虚构账号、隔离目录和假 `claude` 检查过。项目独立钥匙串条目在真实 `claude` 的下一次请求里是否用上项目账号、项目内换绑的热切换、多个 CLI 和子代理、旧会话迁移、真实缓存计数，都还没有实测。一个会话上报了新账号的额度，只说明至少那一个会话已经接上，不代表同时运行的所有会话都已接上。
-- 不承诺跨账号共享缓存、固定的节省比例，也不承诺一定不撞额度墙：官方数据有延迟，一次请求也可能用掉不止 1%。
+Linux 下用的是纯 Swift 写的无界面单二进制 `lilt` 和同用户后台进程 `liltd`，不装图形界面，不开 HTTP 端口，CLI 和后台只通过当前用户可读的 Unix socket 通信。凭据和状态按 `XDG_*_HOME` 规矩放在 `~/.local/share/lilt/` 和 `~/.local/state/lilt/`，登录写进 `${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json`。
 
-## Linux 服务器版
-
-Linux 版是独立的 `lilt` 命令行与同用户 `liltd` 后台服务，不需要图形界面，不开 HTTP 端口，也不转发模型请求。CLI 与后台服务只通过当前用户可访问的 Unix socket 通信。账号库、凭据和状态默认分别放在 `~/.local/share/lilt/`、`~/.local/state/lilt/`，遵循对应的 `XDG_*_HOME` 设置；Claude 登录写入 `${CLAUDE_CONFIG_DIR:-~/.claude}/.credentials.json`。
-
-安装静态二进制后，先安装用户服务，再接管或添加账号：
+下好对应架构的静态包放到 `~/.local/bin/lilt` 后，常规用法跟 macOS 差不多：
 
 ```sh
-lilt service install          # 安装并启动 systemd 用户服务
+lilt service install          # 安装并启动后台服务
 lilt takeover                 # 接管当前 Claude 默认登录
-lilt login --label 工作       # 通过官方 CLI 添加完整 OAuth 登录
+lilt login --label 工作号      # 走官方 CLI 加一个完整 OAuth 号
 lilt list
 lilt switch 2
 lilt auto on
 lilt status
 ```
 
-如果服务器还没有登录过，先运行 `lilt login`，再运行 `lilt takeover`；默认登录为空时会把第一个受管账号应用进去。远程服务器没有本地浏览器时，`lilt login` 仍由官方 CLI 在当前 SSH 终端给出授权流程；按终端提示在浏览器完成即可。也可以添加 `claude setup-token` 的长效 Token，但它读不到订阅额度，只能手动切换，不能参与自动接力。Token 只从标准输入读取：
+如果服务器还没登过 Claude，先 `lilt login` 再 `lilt takeover` 就行；没有本地浏览器时官方 CLI 会在 SSH 终端里吐出链接，复制到自己电脑浏览器完成授权即可。要塞 `claude setup-token` 时，Lilt 只从标准输入读，绝不走命令行参数：
 
 ```sh
 read -rsp 'Token: ' TOKEN; echo
-printf '%s\n' "$TOKEN" | lilt add-token --label 备用
+printf '%s\n' "$TOKEN" | lilt add-token --label 备用号
 unset TOKEN
 ```
 
-项目固定账号（每个项目独立的 `CLAUDE_CONFIG_DIR`，账号不参与默认自动接力）：
+项目固定账号、换机迁移和日常控制命令在 Linux 上也都齐备：
 
 ```sh
-lilt project bind ~/code/app 工作            # 给项目固定账号；同一账号给多处用需加 --allow-shared
-lilt project list
-lilt project status ~/code/app
-lilt run --project ~/code/app -- --continue  # 直接变成官方 claude：同一进程、终端、信号和退出码
-lilt project rebind ~/code/app 备用
-lilt project unbind ~/code/app               # 只停止管理，保留项目配置和登录
-```
+lilt project bind ~/code/app 工作号
+lilt run --project ~/code/app -- --continue
+lilt project rebind ~/code/app 备用号
+lilt project unbind ~/code/app
 
-`lilt run` 只设置项目的 `CLAUDE_CONFIG_DIR`、清掉会覆盖登录的环境变量，`--` 之后的参数原样交给官方 `claude`，不经过 shell；在项目子目录里运行时保持当前目录。daemon 不可用、项目没有绑定或登录归属不明时直接报错，绝不改用普通 `claude`。`--resume` / `--continue` 只原样传递：项目配置目录里没有默认登录下的旧会话记录。
-
-账号迁移（口令只从当前终端无回显读取，不接受参数或环境变量，归档也不会写到标准输出）：
-
-```sh
 lilt export ~/lilt-accounts.lilt-credential-export
 lilt import ~/lilt-accounts.lilt-credential-export
-```
 
-常用操作：
-
-```sh
-lilt refresh                  # 刷新全部账号额度
-lilt auto once                # 在 cron/systemd timer 中做一次检查
+lilt refresh
+lilt auto once                # 方便塞进 cron 或 systemd timer
 lilt config set five-hour-threshold 5
-lilt config set seven-day-threshold 1
 lilt config set auto-sort on
-lilt statusline off           # 关闭实时额度并还原原状态栏
-lilt release                  # 停止接管，不退出当前 Claude 登录
-lilt service uninstall        # 停止并移除用户服务，保留账号库
-lilt status --json            # 脚本使用的机器可读输出
-lilt daemon                   # 不用 systemd 时前台运行
+lilt statusline off
+lilt release                  # 停止接管，保留当前登录
+lilt status --json
 ```
 
-如果希望退出所有 SSH 会话后服务仍运行，系统还需允许该用户 linger；是否启用由服务器管理员决定。多个终端共用同一个凭据作用域时会一起切换，不是每个进程独立绑定账号。
-
-Linux 后端已有隔离 HOME 的规则、文件事务、状态栏、自动接力及 CLI/socket 端到端检查。**真实服务器上的 systemd 生命周期、官方 OAuth 登录、两个真实账号的原会话热切换和长期自动接力仍需受控验收。** 不要把编译和虚构数据检查当作这些真实能力的验收结果。
-
-从源码检查与构建：
+**WSL 无 systemd 也能直接用。** Windows 用户在 WSL 里装 Linux 版就行。碰到没开 systemd 的 WSL，照样敲 `lilt service install`，它会自动退而求其次，在 `~/.profile` 或者已有的 `~/.bash_profile` 末尾加上一段带标记的检查脚本，以后新开终端会在后台顺手拉起 daemon，不卡启动速度；平时直接敲任何 `lilt` 命令发现后台没起，也会自动唤醒它。
 
 ```sh
-swift run LiltChecks
-swift run LiltBackendChecks
-swift build --product lilt
-bash scripts/check-linux-cli.sh
-# 安装 Swift Static Linux SDK 后，构建 ARM64 与 x86-64 静态包：
-./scripts/build-linux.sh
+lilt service install          # 没 systemd 时自动写进登录 shell profile
+lilt service status           # 看启动方式、进程号和日志路径
+lilt service restart          # 升级新版二进制后重启后台
+lilt service uninstall        # 干净删掉那段脚本并停掉 daemon
 ```
 
-## 数据放在哪里
+为了防止误接管别的工具配好的环境，如果某个终端的 `CLAUDE_CONFIG_DIR` 和安装服务时不一样，比如在 Orca 隔离会话或项目窗口里，Lilt 不会在那个终端里拉起 daemon。profile 文件如果是 dotfiles 工具建的符号链接，Lilt 也不会强行改写，而是把要加的那几行打印出来让你自己粘进去。WSL 整机关掉后 daemon 会跟着停，下次开终端再自动拉起来，停着的时候 `claude` 照常用当前登录，只是暂时没有自动接力。
 
-- 账号列表和偏好：`~/Library/Application Support/Lilt/accounts.json`，不含凭据。项目绑定在同目录的 `projects.json`，只有目录和 Lilt 自己的账号 ID。
-- 项目配置：`~/Library/Application Support/Lilt/projects/<项目 ID>/claude` 是官方 CLI 的配置目录，登录在它对应的官方钥匙串条目里，`.credentials.json` 只写 `{}` 信号；事务记录、锁和状态栏文件在同级的 `state/`。
-- 每个账号的登录凭据：`~/Library/Application Support/Lilt/secrets/`，权限 0600，只有当前用户能读。
-- macOS 运行时登录只以 Claude Code 官方的钥匙串条目 `Claude Code-credentials` 为准，并同步 `~/.claude.json` 里的 `oauthAccount`。不再提供文件运行时或双向存储设置。`~/.claude/.credentials.json` 只写空的 `{}` 变更信号，提醒运行中的 `claude` 重读钥匙串；停止接管时删除这个信号文件。
-- 如果本地文件中也出现有效登录且与钥匙串不一致，Lilt 会停止接力、隐藏当前账号归属并暂停切换，防止两边各走一个账号。用户可明确选择保留钥匙串当前登录，或把文件账号切换到钥匙串；处理后文件恢复为信号。身份归属先匹配账号库，无法匹配时用官方 profile 核验，不只相信缓存。
-- 切换记录：`~/Library/Application Support/Lilt/switches.log`，最近 200 条：每次切换的时间和方式（手动或自动接力），以及切换或接管没成功时 Lilt 给出的原因，不含账号名称或凭据。会话里出现 “Connection lost mid-response” 之类的错误时，可以拿来对照是不是刚好在切换。
-- 实时额度（默认开，可在“接入”页关闭）：在 `~/.claude/settings.json` 的状态栏命令前加一个小脚本，只取 Claude Code 交给状态栏的额度数据，终端里显示的内容不变。每次上报单独写成 `live-usage-spool/` 里的一个文件，几个会话同时上报不会互相覆盖；Lilt 每秒取走一次，不受额度查询、切换或钥匙串等待影响。最多保留 512 条，溢出或读不懂的会标成“采样有空洞”并改为主动查询，缺的部分按未知处理。第一次改动前会把原文件备份为 `claude-settings-before-lilt.json`，关闭时放回原来的状态栏。项目有各自的状态栏脚本和备份，只改项目自己的配置。
-- 额度查询有节制：会话在持续上报时以上报为准，不额外查询。自动接力开着、一分钟内没有上报时，当前账号常态每 3 分钟查一次；只有测得消耗速度且预计 2 分钟内到阈值时才缩短到 1 分钟，不因额度一直接近阈值而持续高频。自动接力关着时 5 到 15 分钟一次。同一账号的查询合并成一次，不同账号的查询之间至少隔 2 秒。备用账号按 30 到 60 分钟分批轮询；候选按预计到阈值的时间提前查首选和一个备选（没有消耗速度时，读数超过 5 分钟才查）；换号前查要换上的账号（2 分钟内查过的直接用），一次最多 4 个；额度已用完的账号在重置前不再重复查，也不占备用账号的轮询名额，不会挡住其他账号。项目账号只在一段时间没有上报时低频查询。某个账号遇到限流时只暂停这个账号的查询，手动刷新也不越过，其他账号照常查；连续两个不同账号被限流、中间没有成功的查询时，才把全部查询一起暂停，自动接力等待恢复并重新确认候选，不用旧读数强行换号。后台撞上等待中的账号不再弹提示，原因写在账号行里。
-- 备用完整 OAuth 登录在访问令牌到期前 1 小时优先续期，越早到期越先处理；即使额度已耗尽、账号正在等待限流或其他退避，也照常续期，不会因此错过；续期失败单独退避。当前默认登录和项目绑定登录仍由对应官方 CLI 续期，Lilt 只读回，避免两处竞争同一个刷新令牌。备用登录的访问令牌没到期却被额度接口拒绝（401，即被提前吊销）时，Lilt 立刻续期一次再读：刷新令牌还有效就当场恢复，刷新令牌也失效就马上标为需要重新授权，不再等到到期前 1 小时。自动的每个账号每小时最多一次，手动刷新不受这个限制。
-- `switches.log` 还会记下自动接力的触发原因（阈值或消耗速度）、读数年龄、候选确认和写入耗时，以及状态栏事件缺失；额度接口每次限流（429）也记一行：服务端要求等多少秒（没给时写 `none`）、这个账号实际等多久、是当前账号还是备用账号、Lilt 过去一小时查过这个账号几次和一共查了几次、备用账号离开“使用中”多久、是否因此暂停了全部查询。只有数字，没有账号信息。服务端要求的等待会存进 `accounts.json`，Lilt 重启后接着等，不会一开就再问一次。令牌被拒后的立刻续期也记一行 `usage-401`：被拒的令牌原本还剩多少分钟到期、续期结果（`renewed` 续上了、`rejected` 刷新令牌也失效、`failed` 没拿到答复），续上时再加重读结果（`read=ok` 或 `read=refused` 等）。`rejected` 通常说明同一个登录在别处续过期或已退出。
-- 更新时下载的安装包放在系统临时目录，装好或放弃后删除。
-- 不修改 shell 配置、网络或代理设置。
+## 跨平台跨 Agent CLI
+
+仓库的 [`rust-cli/`](rust-cli/) 里多了一套用 Rust 写的跨平台 `lilt` 命令行，macOS、Linux、Windows 都能跑。它解决的是另一个痛点：光在几个 Claude 号之间切有时候还不够，比如整个 Claude 池子都撞墙了，你想直接把任务无缝交棒给 omy、Codex、Grok、Kimi 或者手头备着的直连 API。
+
+它依然坚持不做模型反代，每个 Agent 都直连自己的官方服务或你填的直连 API，密钥只认环境变量引用或写进 `0600` 的本地密库，绝不写明文进配置文件和日志。在 macOS 上它会直接连本机 `Lilt.app` 的 `control.sock`，兼容现有的 `lilt 001`、`lilt end`、`lilt bypass` 命令；做自动判断时，如果本机 Claude 池里还有余量就先让 Lilt.app 自己换号，全耗尽了才跨 Agent 交接。
+
+```sh
+lilt init --json                                         # 生成默认配置与内置适配器
+lilt agent doctor --json                                 # 检查本机装了哪些 Agent CLI、tmux 和 Lilt.app
+lilt route set default claude-default omy-gemini codex-default
+lilt run --route default -C /path/to/repo "修完剩下的单测"  # 盯住子进程输出，撞限额自动交棒下一个 Agent
+```
+
+除了自动接力运行，它还自带三样挺顺手的东西：
+
+- **自定义 Agent 与 API 档位**：用 `lilt agent add` 接任何新的 CLI，用 `lilt profile add` 登记订阅号或直连 API，没有精确余量接口的 Agent 按限额正则加熔断冷却管理，不瞎编百分比。
+- **结构化交接单和本地邮箱**：`lilt handoff create` 会把工作目录、`git status` / `git diff` 和原会话断点摘录打成一份清晰简报交棒给下家；`lilt mail send / check / reply` 用原子文件做无后台的本地协作信箱。
+- **零额度后台哨兵**：`lilt watch install` 装上定时巡检后不调任何模型，专门盯着有没有撞限额卡住的会话，发现同池没号可换时按路由把活交出去。
+
+完整命令清单、配置格式和给 AI Agent 用的操作说明放在 [`rust-cli/README.md`](rust-cli/README.md) 和 [`rust-cli/SKILL.md`](rust-cli/SKILL.md)。
+
+## 数据安全与目前的边界
+
+所有账号列表和偏好存在 `~/Library/Application Support/Lilt/accounts.json`，不含任何密钥；真正的登录凭据单独放在权限 `0600` 的 `secrets/` 目录和 macOS 钥匙串里。macOS 上运行时认准官方钥匙串条目 `Claude Code-credentials`，同时更新 `~/.claude.json` 里的身份信息，`~/.claude/.credentials.json` 里只放一个空的 `{}` 当变更信号提醒正在跑的 `claude` 重读钥匙串。要是检测到本地文件和钥匙串里各存着一份不一样的登录，或者发现 ORCA、`/login` 把登录悄悄改掉了，Lilt 会立刻停下自动接力，弹窗让你决定采纳哪边，绝不硬覆盖。
+
+为了尽量不触发官方接口限流，Lilt 默认会在 `~/.claude/settings.json` 的状态栏命令前套一层小脚本，把 Claude Code 每次回复顺带吐出的额度截下来写进独立的 spool 文件，原状态栏显示不变，第一次改之前还会先备好 `claude-settings-before-lilt.json`。只要会话在正常上报，Lilt 就不再额外轮询接口；没人用或者没上报时才会按很克制的频率去查，已经用干的号在重置前不会反复去问，碰到 429 也只先让那个号歇着，重启应用后照样接着等，不会一开就继续撞墙。闲置的完整 OAuth 登录会在访问令牌快到期前一小时提前续期，要是中途被提前吊销也会自动尝试补救一次；当前正在用的号则留给官方 CLI 自己续期，避免两头抢同一个刷新令牌。每次换号、触发原因和限流等待都会脱敏记在 `switches.log` 里，不包含账号名和密钥，会话里万一遇到断连报错可以拿来对一下时间点。
+
+最后把还没完全实测过的边界也摊开说清楚，不藏着掖着：
+
+- 切换账号后，已经开着的 `claude` 会不会在下一条消息立刻用上新号，主要依据 Claude Code 2.1.308 的代码逻辑做的变更信号，目前还没在大量真实并发会话里完整量过，切完不放心的话在终端敲一下 `/status` 看一眼，或者干脆重开会话最稳。
+- 真实多账号长期连续自动接力、项目独立钥匙串的热切换、Linux 真实服务器上的 systemd 长期运行，以及新加的 `lilt end` 在真实登录上的收尾，目前主要靠隔离目录、虚构账号、假 `claude` 和无网络 Ubuntu 容器验证过，还在继续补真实环境记录，详见 [`docs/VALIDATION.md`](docs/VALIDATION.md)。
+- 同样不承诺跨账号共享服务端缓存，也不保证永远不撞额度墙，毕竟官方数据本身有延迟，一个重请求也可能一口气吃掉不止 1%。
 
 ## 从源码构建
 
-需要 macOS 26+ 与 Swift 6.2+。唯一的第三方依赖是 Apple 的 [swift-crypto](https://github.com/apple/swift-crypto)（锁定 4.5.2），只用于账号迁移文件的 scrypt 与 AES-GCM，macOS 和 Linux 共用。Command Line Tools 就够；装有 Xcode 时会顺带编译强调色资源。
+Swift 主工程需要 macOS 26 及以上和 Swift 6.2 及以上，唯一第三方依赖是 Apple 官方的 [swift-crypto](https://github.com/apple/swift-crypto)，只拿来做换机导出的加密。平时本地构建装好 Command Line Tools 就够，打通用安装包需要 Xcode。
 
 ```sh
-swift run LiltChecks          # 规则检查
-bash scripts/check-relay-model.sh   # macOS 模型检查（隔离 HOME）
-./scripts/build-app.sh        # 生成 build/Lilt.app（本机架构）
-open build/Lilt.app
+swift run LiltChecks                 # 核心规则检查
+swift run LiltBackendChecks          # Linux 后端检查
+bash scripts/check-relay-model.sh    # macOS AppModel 检查
+bash scripts/check-linux-cli.sh      # Linux CLI 与 daemon 端到端检查
+
+./scripts/build-app.sh               # 本机架构 -> build/Lilt.app
+./scripts/package.sh                 # Apple 芯片 + Intel 通用 DMG（需要 Xcode）
+./scripts/build-linux.sh             # ARM64 + x86-64 Linux 静态包（需要 Static Linux SDK）
 ```
 
-`./scripts/package.sh` 生成 Apple 芯片与 Intel 通用版本，并打成 `build/Lilt-<版本>.dmg`，需要装有 Xcode。
+编译跨平台 Rust `lilt` CLI 需要 Rust 工具链：
 
-Logo、透明 PNG、SVG 和 App Icon 预览在 [`assets/brand`](assets/brand)。设计与重新生成方法见[品牌资产说明](assets/brand/README.md)。
+```sh
+cd rust-cli
+cargo test
+cargo build --release                # 输出 rust-cli/target/release/lilt
+```
 
-## Agent Skill
+品牌 Logo、透明 PNG、SVG 和应用图标源文件放在 [`assets/brand`](assets/brand)，调整方法见[品牌资产说明](assets/brand/README.md)。
 
-仓库附带项目 Skill：[`.agents/skills/lilt/SKILL.md`](.agents/skills/lilt/SKILL.md)。它包含项目边界、代码结构、macOS/Linux 检查、SSH 安装运维、凭据安全和真实验收规则。支持项目级技能的 agent 可以直接使用；也可以把该目录复制到 `~/.agents/skills/lilt`，作为用户级 Skill。
+## 附带的 Agent Skill
+
+仓库里顺手带了两份给 AI Agent 用的 Skill：
+
+- [`.agents/skills/lilt/SKILL.md`](.agents/skills/lilt/SKILL.md)：面向 macOS App 和 Linux Swift 版，涵盖代码边界、构建校验、SSH 运维和真实验收规矩。
+- [`rust-cli/SKILL.md`](rust-cli/SKILL.md)：面向跨平台 Rust `lilt` CLI，涵盖多 Agent 路由、交接单、协作邮箱和后台哨兵的常用指令。
+
+支持项目级 Skill 的工具直接就能读，也可以复制进自己的 `~/.agents/skills/` 里全局用。
 
 ## 许可
 
-[MIT](LICENSE)。Lilt 是个人项目，不是 Anthropic 官方产品，与 Anthropic 没有关联。
+[MIT](LICENSE)。Lilt 是个人开源项目，和 Anthropic 没有任何关联。

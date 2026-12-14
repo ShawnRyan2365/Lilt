@@ -1510,10 +1510,19 @@ final class AppModel {
         departedID = nil; departedAt = nil
         library.preferences = savedLibrary?.preferences ?? Preferences()
         library.preferences.keepAPIMode = nil
-        for (i, name) in ["日常创作", "深度工作", "备用账号"].enumerated() {
-            var account = Account(label: name, kind: i == 2 ? .setupToken : .oauth)
-            account.usage = UsageSnapshot(fiveHour: UsageWindow(used: [28.0, 8, 56][i], resetsAt: .now.addingTimeInterval(7200)), sevenDay: UsageWindow(used: [46.0, 21, 62][i], resetsAt: .now.addingTimeInterval(259200)), source: "本地演示数据",
-                                          fable: i == 2 ? nil : UsageWindow(used: [64.0, 18][i], resetsAt: .now.addingTimeInterval(259200)))
+        // Realistic staggered windows so the demo looks like three real subscriptions instead of copy-pasted fixtures.
+        let demoAccounts: [(label: String, fiveUsed: Double, fiveReset: TimeInterval, sevenUsed: Double, sevenReset: TimeInterval, fableUsed: Double?)] = [
+            ("个人号", 34, 5760, 48, 2.2 * 86400, 62),
+            ("工作号", 9, 14760, 22, 5.4 * 86400, 16),
+            ("备用号", 52, 11520, 61, 3.8 * 86400, nil),
+        ]
+        for item in demoAccounts {
+            var account = Account(label: item.label, kind: .oauth)
+            let sevenReset = Date.now.addingTimeInterval(item.sevenReset)
+            account.usage = UsageSnapshot(fiveHour: UsageWindow(used: item.fiveUsed, resetsAt: .now.addingTimeInterval(item.fiveReset)),
+                                          sevenDay: UsageWindow(used: item.sevenUsed, resetsAt: sevenReset),
+                                          source: "本地演示数据",
+                                          fable: item.fableUsed.map { UsageWindow(used: $0, resetsAt: sevenReset) })
             account.usageCapability = .verified; account.hotSwitchCapability = .verified
             library.accounts.append(account)
         }
