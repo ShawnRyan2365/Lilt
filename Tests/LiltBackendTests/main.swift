@@ -438,6 +438,13 @@ func testExpiringExhaustedAlternateRenewsBeforeReset() async throws {
 func testFreshServerTakeover() async throws {
     let (store, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
     let engine = try HeadlessEngine(store: store, usageClient: FakeUsage(snapshots: [:]), identityClient: FakeIdentity(identities: [:]), renewer: FakeRenewer(), requestGap: 0)
+    // What an import leaves on a new machine: accounts that are all disabled. Taking over refuses and changes nothing.
+    let idle = try await engine.add(credential("idle"), identity: identity("idle"), label: "Idle", kind: .oauth)
+    try await engine.setEnabled(false, id: idle)
+    do { _ = try await engine.takeOver(label: nil); expect(false, "fresh server took over with only a disabled account") } catch {}
+    try expectThrowing(try FileRuntimeScope(store: store).currentCredential() == nil, "a refused takeover wrote a login")
+    let refused = await engine.snapshot().0
+    expect(!refused.preferences.scopeEnabled && refused.activeID == nil, "a refused takeover kept the scope")
     let a = credential("fresh")
     let id = try await engine.add(a, identity: identity("fresh"), label: "First", kind: .oauth)
     let taken = try await engine.takeOver(label: nil)

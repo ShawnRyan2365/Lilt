@@ -55,6 +55,8 @@ start_daemon() {
 stop_daemon() { kill -TERM "$1" 2>/dev/null || true; wait "$1" 2>/dev/null || true; }
 cleanup() {
     for pid in "${PIDS[@]}"; do stop_daemon "$pid"; done
+    # Daemons the autostart checks started are nobody's child here; ask them to stop through their own socket.
+    if [ -n "${AUTO_HOME-}" ]; then HOME="$AUTO_HOME" "$BIN" service stop > /dev/null 2>&1 || true; fi
     rm -rf "$FIX"
 }
 trap cleanup EXIT
@@ -71,9 +73,9 @@ fi
 with_tty() {
     local input=$1; shift
     if [ "$(uname)" = Darwin ]; then
-        { sleep 1; printf '%s' "$input"; sleep 2; } | script -q /dev/null "$@" > /dev/null 2>&1 || true
+        { sleep 1; printf '%s' "$input"; sleep 2; } | script -q /dev/null "$@" > "$FIX/tty.txt" 2>&1 || true
     else
-        { sleep 1; printf '%s' "$input"; sleep 2; } | script -q -c "$(printf '%q ' "$@")" /dev/null > /dev/null 2>&1 || true
+        { sleep 1; printf '%s' "$input"; sleep 2; } | script -q -c "$(printf '%q ' "$@")" /dev/null > "$FIX/tty.txt" 2>&1 || true
     fi
 }
 
@@ -186,6 +188,7 @@ SECOND_BEFORE=$(cat "$SECOND_HOME/.claude/.credentials.json")
 with_tty "fixture-wrong-passphrase
 " env HOME="$SECOND_HOME" "$BIN" import "$ARCHIVE"
 [ "$(HOME="$SECOND_HOME" "$BIN" list | grep -c '\.')" = 1 ] || fail "wrong passphrase imported something"
+grep -q '口令错误' "$FIX/tty.txt" || fail "wrong passphrase not reported as such"
 with_tty "$PASSPHRASE
 " env HOME="$SECOND_HOME" "$BIN" import "$ARCHIVE"
 HOME="$SECOND_HOME" "$BIN" list > "$FIX/second-list.txt"
@@ -197,6 +200,63 @@ with_tty "$PASSPHRASE
 " env HOME="$SECOND_HOME" "$BIN" import "$ARCHIVE"
 [ "$(HOME="$SECOND_HOME" "$BIN" list | grep -c '\[已停用\]')" = 4 ] || fail "a second import added accounts"
 
+# Without systemd (WSL, a container) `service install` starts the daemon from the login shell profile, and a command
+# that finds nothing listening starts it as well; never for a terminal pointed at another Claude configuration.
+# Where systemd runs, `service install` would talk to the real user manager, so this part is left out there.
+mode() { if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi; }
+if [ -d /run/systemd/system ]; then
+    printf 'skip: login shell autostart (systemd runs here)\n'
+else
+    AUTO_HOME="$FIX/auto"
+    mkdir -p "$AUTO_HOME/.claude"
+    chmod 700 "$AUTO_HOME/.claude"
+    printf '# fixture profile\nexport FIXTURE_PROFILE=1\n' > "$AUTO_HOME/.profile"
+    chmod 640 "$AUTO_HOME/.profile"
+    cp -p "$AUTO_HOME/.profile" "$FIX/profile.before"
+    auto() { HOME="$AUTO_HOME" PATH="$FIX/bin:$PATH" "$BIN" "$@"; }
+    running() { auto service status > "$FIX/auto-status.txt" 2>&1; grep -q '正在运行' "$FIX/auto-status.txt"; }
+    if auto list > /dev/null 2>&1; then fail "a command started a daemon before the service was installed"; fi
+    auto service install > "$FIX/auto-install.txt" 2>&1 || fail "service install without systemd: $(cat "$FIX/auto-install.txt")"
+    running || fail "service install did not start the daemon"
+    # Its own session, so the terminal it was started from can neither hang it up nor take it along (Linux only:
+    # the session id is field 6 of /proc/<pid>/stat).
+    AUTO_PID=$(sed -n 's/.*pid \([0-9][0-9]*\).*/\1/p' "$FIX/auto-status.txt" | head -1)
+    [ -n "$AUTO_PID" ] || fail "status reports no process ID"
+    if [ -r "/proc/$AUTO_PID/stat" ]; then
+        [ "$(awk '{print $6}' "/proc/$AUTO_PID/stat")" = "$AUTO_PID" ] || fail "daemon is not in a session of its own"
+    fi
+    [ "$(grep -c 'lilt daemon >>>' "$AUTO_HOME/.profile")" = 1 ] && grep -q 'service start --quiet' "$AUTO_HOME/.profile" || fail "profile block"
+    [ "$(mode "$AUTO_HOME/.profile")" = 640 ] || fail "profile mode changed to $(mode "$AUTO_HOME/.profile")"
+    auto service install > /dev/null 2>&1 || fail "second service install"
+    [ "$(grep -c 'lilt daemon >>>' "$AUTO_HOME/.profile")" = 1 ] || fail "block added twice"
+    auto service stop > /dev/null || fail "service stop"
+    if running; then fail "daemon still running after service stop"; fi
+    auto list > /dev/null || fail "a command did not start the daemon"
+    running || fail "no daemon after a command started one"
+    # The profile line itself, read by sh as a login shell would, starts it without waiting for it.
+    auto service stop > /dev/null
+    HOME="$AUTO_HOME" PATH="$FIX/bin:$PATH" sh -c '. "$HOME/.profile"' || fail "profile line failed"
+    for _ in {1..50}; do running && break; sleep 0.1; done
+    running || fail "the profile line did not start the daemon"
+    # A terminal pointed at another configuration (a project, an Orca profile) starts nothing and creates nothing.
+    auto service stop > /dev/null
+    if CLAUDE_CONFIG_DIR="$FIX/other-claude" auto list > "$FIX/auto-refused.txt" 2>&1; then fail "started a daemon for another configuration"; fi
+    grep -q 'CLAUDE_CONFIG_DIR' "$FIX/auto-refused.txt" || fail "no reason given: $(cat "$FIX/auto-refused.txt")"
+    CLAUDE_CONFIG_DIR="$FIX/other-claude" HOME="$AUTO_HOME" PATH="$FIX/bin:$PATH" sh -c '. "$HOME/.profile"'
+    sleep 1
+    if running; then fail "the profile line started a daemon for another configuration"; fi
+    [ ! -e "$FIX/other-claude" ] || fail "another configuration directory was created"
+    # Uninstall stops the daemon and gives the profile back byte for byte, mode included.
+    auto list > /dev/null
+    auto service uninstall > /dev/null || fail "service uninstall"
+    cmp -s "$AUTO_HOME/.profile" "$FIX/profile.before" || fail "profile not restored"
+    [ "$(mode "$AUTO_HOME/.profile")" = 640 ] || fail "profile mode after uninstall"
+    if running; then fail "daemon still running after uninstall"; fi
+    grep -q '没有安装自动启动' "$FIX/auto-status.txt" || fail "status after uninstall: $(cat "$FIX/auto-status.txt")"
+    if auto list > /dev/null 2>&1; then fail "a command started a daemon after uninstall"; fi
+    if [ -f "$AUTO_HOME/.local/state/lilt/daemon.log" ]; then cp "$AUTO_HOME/.local/state/lilt/daemon.log" "$FIX/auto-daemon.log"; fi
+fi
+
 # Unbinding keeps the project's configuration and login.
 lilt project unbind "$PA" >/dev/null || fail "unbind"
 [ -f "$CONFIG_A/.credentials.json" ] || fail "unbind removed the project login"
@@ -207,4 +267,4 @@ lilt release >/dev/null
 for log in "$FIX"/*.log; do
     if grep -q -e "$PASSPHRASE" -e 'fixture-access' -e 'fixture-only' "$log"; then fail "secret in $(basename "$log")"; fi
 done
-printf 'PASS: Linux CLI/socket/daemon — takeover, token import, switch, config, JSON, two isolated projects (bind/status/run/rebind/unbind, restart), lilt run as the official CLI (cwd, environment, arguments, stdio, exit status, signals, no shell, no fallback), encrypted export/import through a terminal; isolated HOMEs, fake claude, no network.\n'
+printf 'PASS: Linux CLI/socket/daemon — takeover, token import, switch, config, JSON, two isolated projects (bind/status/run/rebind/unbind, restart), lilt run as the official CLI (cwd, environment, arguments, stdio, exit status, signals, no shell, no fallback), encrypted export/import through a terminal, login shell autostart without systemd (install, start on demand, profile line, refusal for another configuration, uninstall restores the profile); isolated HOMEs, fake claude, no network.\n'

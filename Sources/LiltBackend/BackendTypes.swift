@@ -1,5 +1,6 @@
 import Foundation
 import LiltCore
+import LiltTransfer
 
 public struct BackendFailure: LocalizedError, Sendable {
     public let message: String
@@ -177,11 +178,18 @@ public final class BackendStore: @unchecked Sendable {
     }
 }
 
+/// What the command prints for a failure. Only Lilt's own messages are passed on, because they name no secret; a
+/// wrong passphrase or an archive the import refuses must say so, or the user cannot tell a typo from a fault.
 public func backendReason(_ error: Error) -> String {
     switch error {
     case let failure as BackendFailure: failure.message
     case let failure as ScopeUnreadable: failure.message
     case let failure as UsageFailure: failure.message
+    case let failure as CredentialTransfer.Failure: failure.errorDescription ?? "归档无法读取。"
+    case let failure as ImportFailure: failure.message
+    case SecureFileError.unsafePath: "Lilt 的数据路径是符号链接或权限不安全，已拒绝写入。"
+    case SecureFileError.exists: "目标文件已存在，没有覆盖。"
+    case SecureFileError.cannotCreate, SecureFileError.cannotReplace: "无法写入 Lilt 的数据文件。"
     default: "操作失败，请稍后重试。"
     }
 }

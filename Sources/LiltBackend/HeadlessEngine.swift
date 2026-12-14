@@ -218,13 +218,18 @@ public actor HeadlessEngine {
         }
         let current = try runtime.currentCredential()
         if current == nil {
-            guard let account = active ?? library.accounts.first(where: { !projects.reservedAccountIDs.contains($0.id) }) else {
-                throw BackendFailure("默认登录和账号库都是空的；请先运行 `lilt login`。")
+            // Only an enabled account: `apply` writes nothing for a disabled one, and an import adds every account
+            // disabled, so taking the first one reported a takeover with an empty default login.
+            let usable = { (account: Account) in account.enabled && !self.projects.reservedAccountIDs.contains(account.id) }
+            guard let account = active.flatMap({ usable($0) ? $0 : nil }) ?? library.accounts.first(where: usable) else {
+                throw BackendFailure(library.accounts.isEmpty ? "默认登录和账号库都是空的；请先运行 `lilt login`。"
+                                     : "默认登录是空的，账号库里也没有可用的已启用账号；先运行 `lilt enable <账号>`。没有执行任何操作。")
             }
             let previousActive = library.activeID
             library.activeID = account.id; library.preferences.scopeEnabled = true; library.preferences.scopeTarget = .system
             do {
-                try save(); try runtime.rebaseline(); _ = try await apply(account.id)
+                try save(); try runtime.rebaseline()
+                guard try await apply(account.id) else { throw BackendFailure("没能把“\(account.label)”写入默认登录；没有接管。") }
             } catch {
                 library.activeID = previousActive; library.preferences.scopeEnabled = false; try? save()
                 throw error

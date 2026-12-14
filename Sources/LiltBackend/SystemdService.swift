@@ -3,10 +3,7 @@ import LiltCore
 
 public enum SystemdService {
     private static func quote(_ value: String) -> String { "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
-    private static var executable: String {
-        let argument = ProcessInfo.processInfo.arguments.first ?? "lilt"
-        return argument.hasPrefix("/") ? argument : URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(argument).standardized.path
-    }
+    private static var executable: String { DaemonService.executable }
     @discardableResult
     private static func systemctl(_ arguments: [String]) throws -> String {
         let process = Process(), output = Pipe(); process.executableURL = URL(fileURLWithPath: "/usr/bin/systemctl")
@@ -48,4 +45,5 @@ public enum SystemdService {
         _ = try systemctl(["daemon-reload"])
     }
     public static func status() throws -> String { try systemctl(["status", "--no-pager", "liltd.service"]) }
+    public static func control(_ verb: String) throws { _ = try systemctl([verb, "liltd.service"]) }
 }

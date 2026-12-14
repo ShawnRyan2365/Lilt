@@ -64,6 +64,8 @@ public struct DaemonStatus: Codable, Sendable {
     public var apiModeDetected: Bool
     /// At least one session on the default login reported the account switched to. Not every session.
     public var sessionConfirmed: Bool
+    /// The daemon's own process, so `lilt service stop` can end one that no service manager owns. Older daemons omit it.
+    public var processID: Int32?
 
     public init(
         running: Bool = true,
@@ -245,6 +247,8 @@ private enum LocalSocketTransport {
             while true {
                 if connect(fd, address: address, length: length) == 0 { break }
                 if errno == EINTR { continue }
+                // Nothing listens there: no socket file, or one left by a daemon that is gone.
+                if errno == ENOENT || errno == ECONNREFUSED { throw DaemonUnreachable() }
                 throw failure("无法连接本地 daemon。")
             }
             return fd
@@ -268,6 +272,9 @@ private enum DarwinOrGlibc {
     static let connect = Musl.connect
 }
 #endif
+
+/// No daemon listens on the socket, so nothing was sent; a command may start one and send the same request again.
+public struct DaemonUnreachable: Error, Sendable { public init() {} }
 
 public final class LocalSocketClient: Sendable {
     private let paths: BackendPaths

@@ -10,7 +10,7 @@ import Glibc
 import Musl
 #endif
 
-let version = "0.4.2"
+let version = "0.5.0"
 let paths = BackendPaths()
 let client = LocalSocketClient(paths: paths)
 
@@ -22,10 +22,23 @@ func send(_ action: String, id: UUID? = nil, label: String? = nil, credential: D
     let request = DaemonRequest(action: action, id: id, label: label, credential: credential, identity: identity, enabled: enabled, amount: amount,
                                 rootPath: rootPath, allowShared: allowShared, passphrase: passphrase, archive: archive)
     let response: DaemonResponse
-    do { response = try await client.send(request) }
+    do { response = try await exchange(request) }
+    catch let failure as BackendFailure { throw failure }
     catch { throw BackendFailure("无法连接 Lilt daemon（先运行 `lilt service install` 或 `lilt daemon`）；没有执行任何操作。") }
     guard response.ok else { throw BackendFailure(response.error ?? "操作失败。") }
     return response
+}
+/// One request, starting the daemon first when nothing listens and the service is installed for the login shell.
+/// The first attempt never connected, so nothing was sent twice.
+func exchange(_ request: DaemonRequest) async throws -> DaemonResponse {
+    do { return try await client.send(request) }
+    catch is DaemonUnreachable {
+        switch await DaemonService.startOnDemand(paths: paths) {
+        case .started: return try await client.send(request)
+        case .refused(let reason): throw BackendFailure(reason)
+        case .notInstalled: throw DaemonUnreachable()
+        }
+    }
 }
 func account(_ selector: String) async throws -> UUID {
     let response = try await send("list")
@@ -169,13 +182,17 @@ func handle(_ request: DaemonRequest, engine: HeadlessEngine) async -> DaemonRes
             transfer = try await engine.importArchive(archive, passphrase: passphrase)
         default: throw BackendFailure("未知操作。")
         }
-        let snapshot = await engine.snapshot()
+        var snapshot = await engine.snapshot()
+        snapshot.1.processID = getpid()
         let projects = try? await engine.projectCatalog().projects
         return DaemonResponse(ok: true, library: snapshot.0, status: snapshot.1, projects: catalog ?? projects, project: bound, transfer: transfer)
     } catch { return DaemonResponse(ok: false, error: backendReason(error)) }
 }
 
-func runDaemon() async throws {
+func runDaemon(detached: Bool) async throws {
+    // Started by a command or a shell profile (`DaemonService` gives it a session of its own): a hangup from the
+    // terminal it came from must not end it.
+    if detached { signal(SIGHUP, SIG_IGN) }
     let engine = try HeadlessEngine(store: BackendStore(paths: paths))
     let server = LocalSocketServer(paths: paths) { request in await handle(request, engine: engine) }
     signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN)
@@ -355,12 +372,13 @@ func run() async throws {
           lilt config set auto-sort|sooner-weekly on|off
           lilt statusline on|off
           lilt adopt|reclaim|keep-api
-          lilt service install|uninstall|status
+          lilt service install|uninstall|status   没有 systemd（如 WSL）时改由登录 shell 启动
+          lilt service start|stop|restart
           lilt daemon                     前台运行守护进程
           lilt release                    停止接管，不退出当前 Claude 登录
         """)
     case "version", "--version": print("Lilt \(version) · Claude Code \(OfficialLogin.version())")
-    case "daemon": try await runDaemon()
+    case "daemon": try await runDaemon(detached: flag("--detached", in: arguments))
     case "run": try await runProject(arguments)
     case "export": try await exportAccounts(positionalExact(arguments))
     case "import": try await importAccounts(positionalExact(arguments))
@@ -461,11 +479,27 @@ func run() async throws {
         let response = try await send("statusline", enabled: value == "on")
         if json { try outputJSON(response) } else { printStatus(response) }
     case "service":
-        guard let value = positional(arguments).first else { throw BackendFailure("使用 service install、uninstall 或 status。") }
+        guard let value = positional(arguments).first else { throw BackendFailure("使用 service install、uninstall、status、start、stop 或 restart。") }
+        // systemd owns start and stop when it runs the service; the shell profile only ever starts.
+        let systemd = DaemonService.record(paths) == nil && DaemonService.systemdAvailable && FileManager.default.fileExists(atPath: paths.unit.path)
         switch value {
-        case "install": try SystemdService.install(paths: paths); print("已安装并启动 liltd 用户服务。")
-        case "uninstall": try SystemdService.uninstall(paths: paths); print("已停止并移除 liltd 用户服务；账号和当前登录未删除。")
-        case "status": print(try SystemdService.status())
+        case "install": print(try await DaemonService.install(paths: paths))
+        case "uninstall": print(try await DaemonService.uninstall(paths: paths))
+        case "status": print(try await DaemonService.status(paths: paths))
+        case "start" where flag("--quiet", in: arguments): await DaemonService.startQuietly(paths: paths)
+        // A `where` clause binds only the last pattern of a case, so the verbs are tested inside it.
+        case _ where systemd && ["start", "stop", "restart"].contains(value):
+            try SystemdService.control(value)
+            print(value == "stop" ? "已停止 liltd 用户服务。" : "已启动 liltd 用户服务。")
+        case "start":
+            let (pid, started) = try await DaemonService.start(paths: paths)
+            let running = pid.map { "（pid \($0)）" } ?? ""
+            print(started ? "daemon 已启动\(running)。" : "daemon 已在运行\(running)。")
+        case "stop": print(try await DaemonService.stop(paths: paths) ? "daemon 已停止。" : "daemon 没有在运行。")
+        case "restart":
+            try await DaemonService.stop(paths: paths)
+            let (pid, _) = try await DaemonService.start(paths: paths)
+            print("daemon 已重新启动\(pid.map { "（pid \($0)）" } ?? "")。")
         default: throw BackendFailure("未知 service 操作。")
         }
     default: throw BackendFailure("未知命令“\(command)”；运行 `lilt help` 查看用法。")

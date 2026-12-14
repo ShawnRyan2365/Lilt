@@ -212,7 +212,9 @@ func testTransfer() async throws {
     let ownID = try await importer.takeOver(label: "Own")
     try await importer.setAuto(true)
     let runtimeBefore = bytes(target.paths.credentials), journalBefore = bytes(target.paths.stateRoot.appendingPathComponent("transaction-system.json"))
-    do { _ = try await importer.importArchive(archive, passphrase: "fixture-wrong-passphrase"); fatalError("wrong passphrase accepted") } catch {}
+    // The command prints the reason, so a typo in the passphrase reads as one and not as a fault to retry later.
+    do { _ = try await importer.importArchive(archive, passphrase: "fixture-wrong-passphrase"); fatalError("wrong passphrase accepted") }
+    catch { expect(backendReason(error).hasPrefix("口令错误"), "wrong passphrase reported as a generic failure") }
     do { _ = try await importer.importArchive(archive.prefix(archive.count - 10), passphrase: passphrase); fatalError("damaged archive accepted") } catch {}
     let summary = try await importer.importArchive(archive, passphrase: passphrase)
     expect(summary.added == 2 && summary.skipped == 0 && summary.conflicts == 0, "import counts \(summary)")
